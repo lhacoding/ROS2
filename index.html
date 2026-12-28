@@ -1016,6 +1016,7 @@ body.reading.compact .top{background:var(--series-navy)}
 }
 /* ===== 절마다 한 페이지 (파이썬 교재와 같은 규칙) ===== */
 #chapter-content .reader-section{margin:0}
+#chapter-content:has(> #section-1:not([hidden]) + #section-2:not([hidden])) > .reader-section + .reader-section{margin-top:48px;padding-top:24px;border-top:1px solid #dce3e8}
 #chapter-content .page-chapter{margin:0 0 19px;padding-bottom:9px;border-bottom:1px solid #dce3e8;color:#7c8796;font-size:12px;font-weight:600;line-height:1.8}
 #chapter-content .page-pager{display:flex;justify-content:space-between;align-items:baseline;gap:16px;margin-top:36px;padding-top:18px;border-top:1px solid #dce3e8;color:#6b7a8c;font-size:13px;line-height:1.7}
 #chapter-content .page-pager a{max-width:44%;color:#456587;text-decoration:none}
@@ -1177,9 +1178,9 @@ function buildChapter(n){
    const body=x?(x.html??x.paragraphs.map(p=>'<p>'+esc(p)+'</p>').join('')):'';
    const prev=i>0?'<a href="#chapter-'+n+'-s'+(k-1)+'">← '+c.sections[i-1]+'</a>':'<span></span>';
    const next=k<total?'<a href="#chapter-'+n+'-s'+(k+1)+'">'+c.sections[k]+' →</a>':'<span></span>';
-   return '<section class="reader-section" id="section-'+k+'" hidden>'+(k>1?'<div class="page-chapter">'+chapterName(n)+'</div>':'')
+   return '<section class="reader-section" id="section-'+k+'" hidden>'+(n!==1&&k>1?'<div class="page-chapter">'+chapterName(n)+'</div>':'')
      +'<h2><span>'+n+'.'+k+'</span>'+s+'</h2>'+body
-     +(total>1?'<footer class="page-pager">'+prev+'<span class="page-count">'+k+' / '+total+'</span>'+next+'</footer>':'')+'</section>';}).join('');
+     +(n!==1&&total>1?'<footer class="page-pager">'+prev+'<span class="page-count">'+k+' / '+total+'</span>'+next+'</footer>':'')+'</section>';}).join('');
  sheet.innerHTML='<h1>'+chapterName(n)+'</h1>'+sections;
  const last=Math.max(...Object.keys(chapters).map(Number));
  document.getElementById('reader-nav').innerHTML=(n>1?'<a href="#chapter-'+(n-1)+'">← 이전 장</a>':'<span></span>')+'<a href="#home-toc">전체 목차</a>'+(n<last?'<a href="#chapter-'+(n+1)+'">다음 장 →</a>':'<span></span>');
@@ -1205,8 +1206,8 @@ document.getElementById('reader-toc').addEventListener('click',e=>{
  const a=e.target.closest('a');if(a&&a.hash===location.hash)route(); // 같은 항목을 다시 눌러도 그 위치로
 });
 function showPage(k){
- document.querySelectorAll('#chapter-content .reader-section').forEach((s,i)=>{s.hidden=i+1!==k;});
- document.querySelector('#chapter-content h1').hidden=k>1;   // 장 제목은 첫 페이지에만(파이썬 교재와 같음)
+ document.querySelectorAll('#chapter-content .reader-section').forEach((s,i)=>{s.hidden=current!==1&&i+1!==k;});
+ document.querySelector('#chapter-content h1').hidden=current!==1&&k>1;   // 장 제목은 첫 페이지에만(파이썬 교재와 같음)
  document.querySelectorAll('#reader-toc .toc-group').forEach(g=>{
    const on=Number(g.dataset.page)===k,a=g.querySelector('.toc-main');
    if(on)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
@@ -1224,7 +1225,7 @@ function route(){closeMenus();const m=location.hash.match(/^#chapter-(\d+)(?:-s(
  if(current!==n){current=n;buildChapter(n);}
  currentPage=page;if(changed)showPage(page);
  document.title=(total?n+'.'+page+' '+c.sections[page-1]+' | ':'')+chapterName(n)+' | 피지컬 AI 입문 ROS2';
- const sub=m[3]?document.getElementById('section-'+page+'-t'+m[3]):null;
+ const sub=m[3]?document.getElementById('section-'+page+'-t'+m[3]):(n===1&&page>1?document.getElementById('section-'+page):null);
  if(!sub){setCompact(false);reader.scrollTop=0;return;}
  // 세부목차: 위쪽 흰 줄을 먼저 접어 두고 제목 위치로 이동
  const y=()=>sub.getBoundingClientRect().top-reader.getBoundingClientRect().top+reader.scrollTop;
@@ -1309,6 +1310,12 @@ window.addEventListener('hashchange',route);window.addEventListener('resize',ali
  function spy(){
    ticking=false;
    if(reader.hidden||performance.now()<lockUntil)return;
+   if(current===1){
+     const top=reader.getBoundingClientRect().top, line=Math.min(160,reader.clientHeight*.3);
+     let active=1;document.querySelectorAll('#chapter-content .reader-section').forEach((s,i)=>{if(s.getBoundingClientRect().top-top<=line)active=i+1;});
+     if(reader.scrollTop>0&&reader.scrollTop+reader.clientHeight>=reader.scrollHeight-4)active=chapters[1].sections.length;
+     if(active!==currentPage){currentPage=active;showPage(active);}
+   }
    const group=document.querySelector('#reader-toc .toc-group[data-page="'+currentPage+'"]');
    const heads=[...document.querySelectorAll('#section-'+currentPage+' h3[id]')],links=group?[...group.querySelectorAll('.toc-subitem')]:[];
    if(!heads.length||!links.length)return;
@@ -1350,7 +1357,7 @@ window.addEventListener('hashchange',route);window.addEventListener('resize',ali
 const clear=()=>document.body.classList.remove('print-all');
  async function run(whole){
    document.body.classList.toggle('print-all',whole);
-   const scope=whole?sheet:(sheet.querySelector('.reader-section:not([hidden])')||sheet);
+   const scope=whole||current===1?sheet:(sheet.querySelector('.reader-section:not([hidden])')||sheet);
    const ready=[...scope.querySelectorAll('img')].map(img=>{img.loading='eager';return img.complete?null:new Promise(ok=>{img.addEventListener('load',ok,{once:true});img.addEventListener('error',ok,{once:true});});});
    // 그림 하나가 늦어도 3초 뒤에는 인쇄 창을 연다
    await Promise.race([Promise.all(ready),new Promise(ok=>setTimeout(ok,3000))]);
